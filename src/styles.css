@@ -1,0 +1,2659 @@
+/* src/styles.css
+ * Notion 风格工作区样式 + LockScreen 锁屏样式。
+ *
+ * 设计缘由（施工单 4.1 + 2026-06-26 lock-screen-custom-provider 第 9.7 节 +
+ *          2026-06-26 save-switch-current-editor-state +
+ *          2026-06-27 notion-document-toolbar-and-mobile-sidebar
+ *          第 3 / 4 / 5 / 8.7 章）：
+ *   - 低对比背景；
+ *   - 极细分隔；
+ *   - 大量留白；
+ *   - 轻量 hover；
+ *   - 主编辑区优先级最高。
+ *
+ * 布局（硬切换后）：
+ *   app-header
+ *   app-banner       ← 新增：应用级提示（error / decrypt / move）
+ *   workspace        ← 二栏 grid：sidebar | document-panel
+ *     ├ sidebar
+ *     └ document-panel
+ *         ├ document-toolbar   ← Notion 风格两排工具条
+ *         ├ document-head      ← 大号 title 输入框
+ *         └ document-editor
+ *
+ * 锁屏（未登录态）：单独一页 lock 页面，不与工作区结构混在一起。
+ *
+ * 保存阻塞遮罩（save-overlay）：整页半透明遮罩 + 中央提示框，强制等 Keymaster 许可。
+ * 临时 note（is-ephemeral）：在侧栏树上以"未保存"徽章标记，区别于已落库 note。
+ */
+
+:root,
+:root[data-app-theme="light"] {
+  color-scheme: light;
+
+  --color-bg: #fbfbfa;
+  --color-bg-soft: #f6f5f4;
+  --color-bg-hover: #efefee;
+  --color-bg-active: #e8e7e5;
+  --color-text: #2f2f2f;
+  --color-text-soft: #6f6e69;
+  --color-text-muted: #9b9a97;
+  --color-border: #ececea;
+  --color-border-strong: #d3d2cf;
+  --color-accent: #2383e2;
+  --color-accent-soft: rgba(35, 131, 226, 0.08);
+  --color-error: #d44c47;
+  --color-error-soft: rgba(212, 76, 71, 0.08);
+  --color-success: #0f7b0f;
+  --color-warning: #cb912f;
+  --color-warning-soft: rgba(203, 145, 47, 0.1);
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  --shadow-soft: 0 1px 2px rgba(15, 15, 15, 0.04);
+
+  /*
+   * 设计缘由：
+   * - 编辑器颜色不要直接写死在具体选择器里，统一抽成 token；
+   * - 未来整站切黑/白 theme 时，只切根节点 data-app-theme 即可；
+   * - 当前先落 light token，dark token 在下面给出占位。
+   */
+  --editor-inline-code-bg: #f1eee9;
+  --editor-inline-code-text: #6a4a1f;
+  --editor-code-bg: #f6f3ee;
+  --editor-code-text: #2b2926;
+  --editor-code-border: #e2dbd1;
+  --editor-code-language-text: #7a6f61;
+  --editor-code-selection-bg: rgba(35, 131, 226, 0.12);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+}
+
+:root[data-app-theme="dark"] {
+  color-scheme: dark;
+
+  --color-bg: #171716;
+  --color-bg-soft: #20201f;
+  --color-bg-hover: #2a2a28;
+  --color-bg-active: #31312f;
+  --color-text: #e7e4df;
+  --color-text-soft: #b5afa5;
+  --color-text-muted: #8d877d;
+  --color-border: #2d2c2a;
+  --color-border-strong: #3d3b38;
+  --color-accent: #4b9fff;
+  --color-accent-soft: rgba(75, 159, 255, 0.14);
+  --color-error: #ff7b72;
+  --color-error-soft: rgba(255, 123, 114, 0.12);
+  --color-success: #3fb950;
+  --color-warning: #d29922;
+  --color-warning-soft: rgba(210, 153, 34, 0.16);
+
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.28);
+
+  --editor-inline-code-bg: #2a241d;
+  --editor-inline-code-text: #f0c98d;
+  --editor-code-bg: #1f1d1a;
+  --editor-code-text: #e7e2db;
+  --editor-code-border: #34302a;
+  --editor-code-language-text: #b6ab9b;
+  --editor-code-selection-bg: rgba(75, 159, 255, 0.2);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+input,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: var(--color-bg-soft);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+/* ============== shell ============== */
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.shell {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 48px 24px;
+}
+
+.shell h1 {
+  margin: 0;
+  font-size: 28px;
+}
+
+.shell p {
+  color: var(--color-text-soft);
+}
+
+.shell input,
+.shell select {
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.shell > button,
+.shell .profile-row button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.profile-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.profile-choice {
+  flex: 1 1 auto;
+  text-align: left;
+}
+
+.error {
+  color: var(--color-error);
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg);
+  flex: 0 0 auto;
+}
+
+.app-header__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.app-header__brand h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/*
+ * 窄屏切换按钮：默认隐藏；窄屏（< 720px）时显示。
+ * 设计缘由（施工单 2026-06-27 第 5.2 / 5.3 / 8.1 章）：
+ *   - 桌面端用户不需要手工展开/收起文件树；
+ *   - 窄屏下：用户点目录 → 展开；再点 → 收起；
+ *   - 选中 root / folder / note 后自动收起（App 行为）。
+ */
+.app-header__sidebar-toggle {
+  display: none;
+  appearance: none;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-soft);
+  align-items: center;
+  gap: 8px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  box-shadow: var(--shadow-soft);
+}
+
+.app-header__sidebar-toggle:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text);
+}
+
+.app-header__sidebar-toggle-pane {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.app-header__sidebar-toggle-pane span:first-child {
+  width: 4px;
+  border-right: 1px solid currentColor;
+  opacity: 0.78;
+}
+
+.app-header__sidebar-toggle-pane span:last-child {
+  flex: 1 1 auto;
+}
+
+.app-header__sidebar-toggle-arrow {
+  width: 8px;
+  height: 8px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  flex-shrink: 0;
+  transition: transform 0.12s ease;
+}
+
+.app-header__sidebar-toggle.is-open .app-header__sidebar-toggle-arrow {
+  transform: rotate(-135deg);
+}
+
+.app-header__sidebar-toggle.is-closed .app-header__sidebar-toggle-arrow {
+  transform: rotate(45deg);
+}
+
+.app-header__tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.app-header__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-bg-soft);
+  box-shadow: var(--shadow-soft);
+}
+
+.app-header__control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.app-header__control-icon {
+  display: none;
+}
+
+.app-header__control::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 11px;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--color-text-muted);
+  border-bottom: 1.5px solid var(--color-text-muted);
+  transform: translateY(-65%) rotate(45deg);
+  pointer-events: none;
+}
+
+.app-header__control select {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--color-text-soft);
+  padding: 7px 28px 7px 10px;
+  border-radius: 8px;
+  min-height: 32px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.app-header__control select:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text);
+}
+
+.app-header__control select:focus {
+  outline: none;
+  background: var(--color-bg-active);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong), 0 0 0 2px var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+.app-header__control--language select {
+  min-width: 58px;
+}
+
+.app-header__control--theme select {
+  min-width: 82px;
+}
+
+.app-header__control-icon--language {
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  opacity: 0.82;
+}
+
+.app-header__control-icon--language::before,
+.app-header__control-icon--language::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.app-header__control-icon--language::before {
+  left: 3px;
+  right: 3px;
+  border-left: 1px solid currentColor;
+  border-right: 1px solid currentColor;
+  border-radius: 999px;
+}
+
+.app-header__control-icon--language::after {
+  top: 6px;
+  bottom: 6px;
+  border-top: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+}
+
+.app-header__control-icon--theme-light,
+.app-header__control-icon--theme-dark,
+.app-header__control-icon--theme-system {
+  width: 14px;
+  height: 14px;
+}
+
+.app-header__control-icon--theme-light {
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0);
+  opacity: 0.78;
+}
+
+.app-header__control-icon--theme-dark {
+  border-radius: 50%;
+  box-shadow: inset -4px 0 0 currentColor;
+  border: 1px solid currentColor;
+  opacity: 0.82;
+}
+
+.app-header__control-icon--theme-system {
+  border-radius: 50%;
+  background: linear-gradient(90deg, currentColor 0 50%, transparent 50% 100%);
+  border: 1px solid currentColor;
+  opacity: 0.82;
+}
+
+/* ============== app banner ============== */
+
+/*
+ * 设计缘由（施工单 2026-06-27 第 4.7 / 4.8 / 8.1 章）：
+ *   - 应用级提示统一收口到 header 与 workspace 之间；
+ *   - 同一时刻只显示最高优先级的一条主横条；
+ *   - saveOverlay 仍走单独的全屏遮罩，本组件**不**接管。
+ *   - 视觉：克制、横向贯穿、不可成为第二条 header。
+ */
+.app-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 24px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  border-bottom: 1px solid var(--color-border);
+  flex: 0 0 auto;
+}
+
+.app-banner__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.app-banner__action {
+  appearance: none;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  padding: 3px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.app-banner__action:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.app-banner--error {
+  background: var(--color-error-soft);
+  color: var(--color-error);
+}
+
+.app-banner--decrypt {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.app-banner--move {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+/* ============== workspace ============== */
+
+/*
+ * 硬切换后：两栏 grid，sidebar + document-panel。
+ * 不再存在第三栏 inspector。
+ */
+.workspace {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ============== connect status ============== */
+
+.connect-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.connect-status__pill,
+.connect-status__logout {
+  appearance: none;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-soft);
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.connect-status__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: var(--shadow-soft);
+}
+
+.connect-status__label--compact {
+  display: none;
+}
+
+.connect-status__pill:not(:disabled) {
+  cursor: pointer;
+}
+
+.connect-status__pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.connect-status__pill--success {
+  background: rgba(15, 123, 15, 0.12);
+  border-color: rgba(15, 123, 15, 0.22);
+  color: var(--color-success);
+}
+
+.connect-status__pill--danger {
+  background: var(--color-error-soft);
+  border-color: rgba(212, 76, 71, 0.22);
+  color: var(--color-error);
+}
+
+.connect-status__pill--pending {
+  background: var(--color-warning-soft);
+  border-color: rgba(203, 145, 47, 0.24);
+  color: var(--color-warning);
+}
+
+.connect-status__pill--pending .connect-status__pill-dot {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.connect-status__pill:hover:not(:disabled),
+.connect-status__logout:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text);
+}
+
+.connect-status__pill--success:hover:not(:disabled) {
+  background: rgba(15, 123, 15, 0.18);
+  color: var(--color-success);
+}
+
+.connect-status__pill--danger:hover:not(:disabled) {
+  background: rgba(212, 76, 71, 0.14);
+  color: var(--color-error);
+}
+
+.connect-status__pill--pending:hover:not(:disabled) {
+  background: rgba(203, 145, 47, 0.14);
+  color: var(--color-warning);
+}
+
+.connect-status__pill:disabled,
+.connect-status__logout:disabled {
+  opacity: 1;
+}
+
+.connect-status__pill:disabled {
+  cursor: default;
+}
+
+.connect-status__logout {
+  box-shadow: none;
+}
+
+.connect-status__logout:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+}
+
+/* ============== buttons ============== */
+
+.primary-button {
+  appearance: none;
+  border: 1px solid var(--color-accent);
+  background: var(--color-accent);
+  color: white;
+  padding: 6px 14px;
+  border-radius: var(--radius-md);
+  font-weight: 500;
+  font-size: 13px;
+  transition: background 0.12s ease;
+}
+
+.primary-button:hover:not(:disabled) {
+  background: #1c6dc7;
+  border-color: #1c6dc7;
+}
+
+.secondary-button {
+  appearance: none;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg);
+  color: var(--color-text);
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  font-weight: 500;
+  font-size: 13px;
+  transition: background 0.12s ease;
+}
+
+.secondary-button:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+.inspector-danger,
+.document-toolbar__danger {
+  color: var(--color-error);
+  border-color: rgba(212, 76, 71, 0.4);
+}
+
+/* ============== sidebar ============== */
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-bg-soft);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 8px;
+  gap: 8px;
+}
+
+.sidebar-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sidebar-eyebrow {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.sidebar-title strong {
+  font-size: 13px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+
+.sidebar-header__actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sidebar-new {
+  appearance: none;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg);
+  padding: 4px 10px;
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  color: var(--color-text);
+}
+
+.sidebar-new:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+/*
+ * 移动模式横条已挪到 App 的 banner，sidebar 自身**不再**渲染内联横条。
+ * 但 tree 节点的 `is-move-source` / `is-move-mode` 视觉态仍需要，
+ * 因为点击目标 folder / root 还在 tree 上发生。
+ */
+.tree-item.is-move-mode {
+  cursor: pointer;
+}
+
+.tree-item.is-move-source {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+  background: var(--color-bg);
+}
+
+.sidebar-search {
+  padding: 0 16px 8px;
+}
+
+.sidebar-search input {
+  width: 100%;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 6px 10px;
+  outline: none;
+}
+
+.sidebar-search input:focus {
+  border-color: var(--color-accent);
+}
+
+.sidebar-tree {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 6px 8px 16px;
+}
+
+.sidebar-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 16px 8px;
+  align-items: center;
+}
+
+.sidebar-tag {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-text-soft);
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  transition: background 0.12s ease;
+  cursor: pointer;
+}
+
+.sidebar-tag:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+.sidebar-tag.is-active {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  border-color: rgba(35, 131, 226, 0.15);
+}
+
+.sidebar-tag-empty {
+  cursor: default;
+  color: var(--color-text-muted);
+}
+
+/*
+ * 简化 folder 工具条（仅 folder 选中时显示）：
+ *   - 极简：标题 + updated + 删除；
+ *   - 不放 created / id / path / 重命名；
+ *   - 重命名继续走右键菜单；
+ *   - 视觉：低对比、贴近 sidebar 背景，避免抢戏。
+ */
+.sidebar-folder-toolbar {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sidebar-folder-toolbar__head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sidebar-folder-toolbar__eyebrow {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.sidebar-folder-toolbar__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-folder-toolbar__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sidebar-folder-toolbar__meta {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sidebar-folder-toolbar__delete {
+  flex-shrink: 0;
+  font-size: 12px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+.tree-item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-size: 13px;
+  position: relative;
+  cursor: pointer;
+}
+
+/*
+ * 键盘焦点视觉：folder / note / root 三个变体都共用。
+ * - 用 `:focus-visible` 而不是 `:focus`，避免鼠标点击时也画一圈；
+ * - 颜色取 accent，宽度 2px，offset -2px 让边框"贴"在 row 边缘，
+ *   不抢视觉权重，但键盘用户能清楚看到焦点位置。
+ */
+.tree-item:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.tree-item:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+.tree-item.is-selected {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.tree-item.is-folder {
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.tree-item.is-note {
+  color: var(--color-text);
+  font-weight: 400;
+}
+
+.tree-item.is-root {
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  margin: 4px 0;
+  background: var(--color-bg);
+  font-weight: 500;
+  color: var(--color-text-soft);
+}
+
+.tree-item.is-drop-target {
+  background: rgba(35, 131, 226, 0.12);
+  outline: 1px dashed var(--color-accent);
+  outline-offset: -1px;
+}
+
+.tree-item.is-dragging {
+  opacity: 0.4;
+}
+
+/*
+ * "当前未保存新 note" 临时节点：
+ *   - 视觉上轻微淡化（opacity 0.85），保持可读；
+ *   - 右侧显示"未保存"徽章，与已落库 note 区分；
+ *   - 仍可点击进入编辑；不可拖走（保存前无 folder / parent 概念）。
+ */
+.tree-item.is-ephemeral {
+  opacity: 0.85;
+  font-style: italic;
+}
+
+.tree-item.is-ephemeral.is-selected {
+  opacity: 1;
+}
+
+.tree-item__badge {
+  margin-left: auto;
+  padding: 0 6px;
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--color-text-muted);
+  background: var(--color-bg-soft);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  letter-spacing: 0.04em;
+}
+
+.tree-item.is-ephemeral.is-selected .tree-item__badge {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  border-color: rgba(35, 131, 226, 0.25);
+}
+
+.tree-root-label {
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+  margin-right: 4px;
+}
+
+.tree-root-name {
+  flex: 1;
+}
+
+.tree-item__icon {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-muted);
+}
+
+.tree-item.is-selected .tree-item__icon {
+  color: var(--color-accent);
+}
+
+/*
+ * folder 前面的独立开合按钮（chevron）。
+ * 设计缘由（施工单 2026-06-27 第 4.8 / 4.9 / 7.2 章）：
+ *   - 独立按钮：tabIndex=-1，避免被 Tab 序列取到，鼠标点击/键盘 Enter 都行；
+ *   - 颜色与 icon 同步，跟随父级 currentColor 走；
+ *   - 与 row 的 onClick 分离，stopPropagation 防止冒泡。
+ *   - 视觉上比标题小一档：标题是主要操作，箭头是次要操作。
+ */
+.tree-item__expand {
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-muted);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.tree-item__expand:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text);
+}
+
+.tree-item__expand:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+  color: var(--color-text);
+}
+
+.tree-item.is-selected .tree-item__expand {
+  color: var(--color-accent);
+}
+
+/*
+ * note 行前面的等宽占位：让 note 的 icon 跟 folder 的 icon 处于同一列，
+ * 标题起始位置对齐。
+ */
+.tree-item__expand-spacer {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  display: inline-block;
+}
+
+.tree-item__label {
+  flex-shrink: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+}
+
+.sidebar-empty {
+  padding: 16px;
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+/* ============== context menu ============== */
+
+.context-menu {
+  position: fixed;
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  min-width: 160px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 6px 24px rgba(15, 15, 15, 0.08);
+  z-index: 1100;
+}
+
+.context-menu li {
+  margin: 0;
+}
+
+.context-menu button {
+  appearance: none;
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.context-menu button:hover {
+  background: var(--color-bg-hover);
+}
+
+.context-menu__danger button {
+  color: var(--color-error);
+}
+
+.context-menu__danger button:hover {
+  background: var(--color-error-soft);
+}
+
+/* ============== document panel ============== */
+
+/*
+ * 硬切换后：document-panel 取代旧 editor-stage。
+ * - 内部固定：document-toolbar → document-head → document-editor；
+ * - title 与正文视觉上是一体，不被工具条切碎；
+ * - 窄屏下：document-toolbar 允许换行；title 保持可读。
+ */
+.document-panel {
+  /*
+   * 文档区左轴线分两层：
+   * - `text-inline-start`：正文文字真正起笔的位置；
+   * - `surface-inline-start`：把 BlockNote 左侧浮动 `+ / 拖拽` 也算进去后的
+   *   外边界位置。title / 正文编辑面应看齐这一层，而不是只盯正文文字。
+   */
+  --document-text-inline-start: 32px;
+  --document-content-inline-end: 32px;
+  --document-side-menu-footprint: 48px;
+  --document-surface-inline-start: calc(
+    var(--document-text-inline-start) - var(--document-side-menu-footprint)
+  );
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--color-bg);
+  overflow: hidden;
+}
+
+.document-panel__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  text-align: center;
+  color: var(--color-text-soft);
+  padding: 32px 24px;
+}
+
+.document-panel__empty h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.document-panel__empty p {
+  margin: 0;
+  font-size: 13px;
+  max-width: 480px;
+  line-height: 1.6;
+}
+
+/* ============== document toolbar (Notion 风格两排) ============== */
+
+/*
+ * 设计缘由（施工单 2026-06-27 第 4.3 / 4.4 / 4.5 / 8.4 章）：
+ *   - 极简、克制、横向；
+ *   - 第一排：tag 排；
+ *   - 第二排：状态与动作排（同一排，不分两排）；
+ *   - 窄屏：可以换行，但不允许把状态和按钮再拆回右侧独立栏；
+ *   - 工具条视觉权重必须弱于标题与正文。
+ *   - 轻量圆角背景 + 内部细横线：让 tag 排与状态/动作排有视觉分隔，
+ *     但仍贴在一起作为一个"文档上下文"块（不演变成 Office 风格厚工具带）。
+ */
+.document-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 12px var(--document-content-inline-end) 6px var(--document-text-inline-start);
+  padding: 8px 14px;
+  background: var(--color-bg-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  flex: 0 0 auto;
+}
+
+.document-toolbar__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+}
+
+.document-toolbar__row--tags {
+  align-items: flex-start;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.document-toolbar__tags {
+  flex: 1 1 auto;
+  min-width: 220px;
+}
+
+.document-toolbar__error {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--color-error);
+}
+
+.document-toolbar__status {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  flex: 1 1 auto;
+}
+
+.document-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ============== document head (大号 title) ============== */
+
+/*
+ * 设计缘由（施工单 2026-06-27 第 4.4 / 8.4 章）：
+ *   - title 与正文共用同一条内容宽度；
+ *   - title 左边缘与正文左边缘对齐；
+ *   - title 与正文之间的垂直间距 < toolbar 与 title 的间距；
+ *   - title 输入框看起来像文档标题，不像表单输入框。
+ */
+.document-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px var(--document-content-inline-end) 6px var(--document-text-inline-start);
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+}
+
+.document-head__title {
+  flex: 1 1 auto;
+  min-width: 240px;
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 30px;
+  line-height: 1.25;
+  font-weight: 700;
+  color: var(--color-text);
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
+  outline: none;
+  letter-spacing: -0.01em;
+}
+
+.document-head__title:hover:not(:disabled) {
+  border-color: var(--color-border);
+}
+
+.document-head__title:focus {
+  border-color: var(--color-accent);
+  background: var(--color-bg);
+}
+
+.document-head__title:disabled {
+  color: var(--color-text-muted);
+  background: var(--color-bg-soft);
+}
+
+.document-head__title::placeholder {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.document-head__hint {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+
+/* ============== document editor ============== */
+
+/*
+ * `document-editor` 是 document-panel 内的第三段容器（结构层）。
+ * 内部承载 BlockNote 包装的 `.editor` 元素（注意：`.editor` 是 NoteEditor
+ * 组件自身的根元素，不是结构层；本类负责"结构上属于文档区第三段"这一约定）。
+ * - 占满 document-panel 剩余高度；
+ * - 自身的滚动 / padding 由内部 `.editor` 承担，结构层不再重复设置。
+ */
+.document-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.editor {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 4px var(--document-content-inline-end) 64px var(--document-text-inline-start);
+}
+
+.editor-loading {
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  overflow: hidden;
+  padding: 0;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      #111111 0 28px,
+      #111111 28px 56px,
+      #f3c623 56px 84px,
+      #f3c623 84px 112px
+    );
+}
+
+.editor-loading__site {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding: 32px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.08));
+}
+
+/*
+ * 解密等待态不再伪装成正文占位，而是显式把整个编辑区封成"施工现场"：
+ * - 黄黑斜纹直接表达"当前区域不可操作"；
+ * - 中央警示牌承担唯一信息焦点，避免用户把状态误读成正文内容。
+ */
+.editor-loading__sign {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  min-width: min(680px, 100%);
+  max-width: 100%;
+  padding: 32px 48px;
+  border: 8px solid #101010;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #ffe168 0%, #f6c918 100%);
+  box-shadow:
+    0 24px 48px rgba(0, 0, 0, 0.35),
+    inset 0 0 0 3px rgba(255, 255, 255, 0.28);
+  text-align: center;
+  text-transform: uppercase;
+  animation: editor-loading-sign-pulse 1.8s ease-in-out infinite;
+}
+
+.editor-loading__sign::before,
+.editor-loading__sign::after {
+  content: "";
+  position: absolute;
+  top: 18px;
+  width: 16px;
+  height: 16px;
+  border: 3px solid #111111;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #f7f1cf 0 18%, #6d6a61 19% 100%);
+}
+
+.editor-loading__sign::before {
+  left: 18px;
+}
+
+.editor-loading__sign::after {
+  right: 18px;
+}
+
+.editor-loading__eyebrow {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.34em;
+  color: rgba(16, 16, 16, 0.82);
+}
+
+.editor-loading__title {
+  display: block;
+  color: #090909;
+  font-size: clamp(42px, 8vw, 92px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-shadow: 3px 3px 0 rgba(255, 255, 255, 0.18);
+}
+
+.editor-loading__hint {
+  display: block;
+  max-width: 28em;
+  color: rgba(16, 16, 16, 0.82);
+  font-size: clamp(14px, 2vw, 22px);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.06em;
+}
+
+.editor-loading__note {
+  display: block;
+  max-width: 34em;
+  color: rgba(16, 16, 16, 0.72);
+  font-size: clamp(12px, 1.5vw, 16px);
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0.03em;
+}
+
+@keyframes editor-loading-sign-pulse {
+  0%,
+  100% {
+    transform: translateY(0);
+    box-shadow:
+      0 24px 48px rgba(0, 0, 0, 0.35),
+      inset 0 0 0 3px rgba(255, 255, 255, 0.28);
+  }
+  50% {
+    transform: translateY(-4px);
+    box-shadow:
+      0 30px 54px rgba(0, 0, 0, 0.4),
+      inset 0 0 0 3px rgba(255, 255, 255, 0.28);
+  }
+}
+
+.editor-failed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.editor-failed__box {
+  max-width: 480px;
+  padding: 24px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-soft);
+}
+
+.editor-failed__box h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  color: var(--color-error);
+}
+
+.editor-failed__box p {
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--color-text-soft);
+}
+
+/* BlockNote 的样式压平：正文容器跟随 document-panel 宽度，不再中间定宽。 */
+.editor .bn-container {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+.editor .note-editor-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  height: 100%;
+}
+
+.editor .bn-container.note-editor-view {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.editor-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.editor-format-toolbar {
+  z-index: 5;
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0;
+  align-items: center;
+  min-height: 44px;
+  margin:
+    -4px calc(-1 * var(--document-content-inline-end)) 0
+    calc(-1 * var(--document-text-inline-start));
+  padding: 0 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--color-bg-soft);
+  border-bottom: 1px solid var(--color-border);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 1px 0 rgba(15, 15, 15, 0.02);
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) var(--color-bg-soft);
+}
+
+.editor-format-toolbar__group {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 2px;
+  align-items: center;
+  padding: 0 10px;
+}
+
+.editor-format-toolbar__group:first-child {
+  padding-left: 0;
+}
+
+.editor-format-toolbar__group:not(:last-child) {
+  border-right: 1px solid var(--color-border);
+}
+
+.editor-format-toolbar__button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text-soft);
+  min-width: 34px;
+  height: 30px;
+  padding: 0 9px;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.editor-format-toolbar__button:hover:not(:disabled) {
+  border-color: var(--color-border);
+  background: var(--color-bg-hover);
+  color: var(--color-text);
+}
+
+.editor-format-toolbar__button.is-active {
+  border-color: var(--color-border-strong);
+  background: var(--color-bg-active);
+  color: var(--color-text);
+}
+
+.editor-format-toolbar__button.is-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #ffffff;
+}
+
+.editor-format-toolbar__button.is-primary:hover:not(:disabled) {
+  border-color: #1c6dc7;
+  background: #1c6dc7;
+  color: #ffffff;
+}
+
+.editor-format-toolbar__button.is-primary.is-active {
+  border-color: #1c6dc7;
+  background: #1c6dc7;
+  color: #ffffff;
+}
+
+.editor-format-toolbar__button:disabled {
+  cursor: not-allowed;
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+.editor-format-toolbar__button.is-primary:disabled {
+  border-color: var(--color-border-strong);
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+}
+
+.editor-format-toolbar::-webkit-scrollbar {
+  height: 8px;
+}
+
+.editor-format-toolbar::-webkit-scrollbar-track {
+  background: var(--color-bg-soft);
+}
+
+.editor-format-toolbar::-webkit-scrollbar-thumb {
+  background: var(--color-border-strong);
+  border-radius: 999px;
+}
+
+.editor-format-toolbar__icon {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+
+.editor-format-toolbar__icon-text {
+  fill: currentColor;
+  stroke: none;
+  font-family: var(--font-sans);
+  font-size: 9px;
+  letter-spacing: -0.02em;
+}
+
+.editor-format-toolbar__icon-text--small {
+  font-size: 7.5px;
+}
+
+.editor .bn-default-styles,
+.editor .bn-editor {
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--color-text);
+  padding-inline: 0;
+}
+
+.editor .ProseMirror {
+  outline: none;
+  padding: 8px 0;
+}
+
+.editor .bn-inline-content code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: var(--editor-inline-code-bg);
+  color: var(--editor-inline-code-text);
+  padding: 0.12em 0.38em;
+  border-radius: 4px;
+}
+
+.editor .bn-block-content[data-content-type="heading"] h1 {
+  font-size: 26px;
+}
+
+.editor .bn-block-content[data-content-type="heading"] h2 {
+  font-size: 21px;
+}
+
+.editor .bn-block-content[data-content-type="heading"] h3 {
+  font-size: 17px;
+}
+
+.editor .bn-block-content[data-content-type="bulletListItem"]::before,
+.editor .bn-block-content[data-content-type="numberedListItem"]::before {
+  color: var(--color-text-muted);
+}
+
+.editor .bn-block-content[data-content-type="checkListItem"] input[type="checkbox"] {
+  accent-color: var(--color-accent);
+}
+
+/*
+ * 设计缘由：
+ * - BlockNote 默认 codeBlock 是纯黑底白字，和当前浅底工作区割裂；
+ * - 这里改为走 editor theme token；
+ * - 只覆盖 codeBlock，不动 BlockNote 其它交互结构，避免再破坏行头/拖拽对齐。
+ */
+.editor .bn-block-content[data-content-type="codeBlock"] {
+  background: var(--editor-code-bg);
+  color: var(--editor-code-text);
+  border: 1px solid var(--editor-code-border);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.editor .bn-block-content[data-content-type="codeBlock"] > pre {
+  margin: 0;
+  padding: 18px 20px;
+}
+
+.editor .bn-block-content[data-content-type="codeBlock"] code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  border-radius: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.editor .bn-block-content[data-content-type="codeBlock"] > div > select {
+  color: var(--editor-code-language-text);
+}
+
+.editor .bn-block-content[data-content-type="codeBlock"] ::selection {
+  background: var(--editor-code-selection-bg);
+}
+
+/* ============== tag input (chip) ============== */
+
+.tag-input {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tag-input.is-disabled {
+  opacity: 0.7;
+}
+
+.tag-input__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  min-height: 32px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 4px 6px;
+  cursor: text;
+}
+
+.tag-input__chips:focus-within {
+  border-color: var(--color-accent);
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  border: 1px solid rgba(35, 131, 226, 0.2);
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.4;
+  max-width: 100%;
+}
+
+.tag-chip__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 160px;
+}
+
+.tag-chip__remove {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 4px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.tag-chip__remove:hover:not(:disabled) {
+  background: rgba(35, 131, 226, 0.18);
+}
+
+.tag-chip__remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.tag-input__field {
+  appearance: none;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 13px;
+  min-width: 120px;
+  flex: 1 1 120px;
+  padding: 2px 4px;
+  color: var(--color-text);
+}
+
+.tag-input__field::placeholder {
+  color: var(--color-text-muted);
+}
+
+.tag-input__field:disabled {
+  cursor: not-allowed;
+}
+
+.tag-input__hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+
+/* ============== confirm dialog ============== */
+
+.confirm-dialog {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 15, 15, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.confirm-dialog__box {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  padding: 20px 24px;
+  max-width: 420px;
+  box-shadow: var(--shadow-soft);
+}
+
+.confirm-dialog__box h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.confirm-dialog__box p {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--color-text-soft);
+}
+
+.confirm-dialog__actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* ============== save overlay (页面级阻塞遮罩) ============== */
+
+/*
+ * 设计缘由（施工单 2026-06-26 save-switch-current-editor-state 第 5.3 章 +
+ *          2026-06-27 第 4.8 / 8.1 章）：
+ *   - 整页半透明遮罩（z-index 高于所有工作区），不可点击背后；
+ *   - 中央提示框，附带 spinner；按钮集合随 mode 区分。
+ *   - Esc 故意不取消（与 NameInputDialog 不同）：用户已进入协议流程，
+ *     关闭遮罩不会取消已飞的请求，反而让 UI 跟协议分裂。
+ *   - **保留**为阻塞遮罩：与施工单 2026-06-27 第 4.8 章"saveOverlay 保留阻塞遮罩"一致。
+ */
+.save-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 15, 15, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1200;
+}
+
+.save-overlay__box {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  padding: 24px 28px;
+  width: min(440px, calc(100% - 32px));
+  box-shadow: 0 12px 36px rgba(15, 15, 15, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.save-overlay__spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--color-border);
+  border-top-color: var(--color-accent);
+  animation: save-overlay-spin 0.8s linear infinite;
+  margin-bottom: 4px;
+}
+
+@keyframes save-overlay-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.save-overlay__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.save-overlay__description {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--color-text-soft);
+}
+
+.save-overlay__actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 8px;
+  width: 100%;
+}
+
+/* ============== name dialog (新建文件夹 / 重命名) ============== */
+
+.name-dialog {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 15, 15, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1100;
+}
+
+.name-dialog__box {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  padding: 20px 24px;
+  width: min(420px, calc(100% - 32px));
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.name-dialog__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.name-dialog__description {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--color-text-soft);
+}
+
+.name-dialog__input {
+  appearance: none;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  outline: none;
+  font-size: 14px;
+  color: var(--color-text);
+  transition: border-color 0.12s ease;
+}
+
+.name-dialog__input:focus {
+  border-color: var(--color-accent);
+}
+
+.name-dialog__input[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+
+.name-dialog__error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-error);
+  background: var(--color-error-soft);
+  border: 1px solid rgba(212, 76, 71, 0.3);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+}
+
+.name-dialog__actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+/* ============== responsive ============== */
+
+/*
+ * 设计缘由（施工单 2026-06-27 note-search-results-and-tree-expand-persistence
+ *          第 7.6 / 4.5 章）：
+ *   - 搜索结果页要"看起来"是文档区的另一种状态，**不**演变成厚重 dashboard；
+ *   - 容器：用 `padding` 顶齐 document-head 的视觉起点，与 title 共用同一宽度；
+ *   - 摘要：低对比 chip，明确告诉用户"这次搜索的条件来自哪里"；
+ *   - 结果项：固定两行：
+ *       - 第一行标题字号略大（14.5px 左右，仍弱于主标题）；
+ *       - 第二行 path 弱化（11.5px + 灰）；
+ *   - 空结果：明确"无匹配结果"+ 提示用户换关键词；
+ *   - 窄屏：结果项的 title 仍允许单行省略号；path 允许两行（不可破坏对齐）。
+ */
+.search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 32px 32px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.search-results__header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.search-results__eyebrow {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.search-results__title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--color-text);
+  letter-spacing: -0.01em;
+}
+
+.search-results__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--color-text-soft);
+}
+
+.search-results__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg-soft);
+  font-size: 11.5px;
+  color: var(--color-text-soft);
+}
+
+.search-results__chip strong {
+  color: var(--color-text);
+  font-weight: 500;
+  font-family: var(--font-mono);
+}
+
+.search-results__hint {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+
+.search-results__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-height: 240px;
+  text-align: center;
+  color: var(--color-text-soft);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.search-results__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.search-results__item {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  text-align: left;
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.search-results__item:hover {
+  background: var(--color-bg-hover);
+}
+
+.search-results__item:focus-visible {
+  outline: none;
+  border-color: var(--color-accent);
+  background: var(--color-bg-soft);
+}
+
+.search-results__item-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--color-text);
+  line-height: 1.35;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-results__item-path {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+}
+
+@media (max-width: 720px) {
+  .search-results {
+    padding: 14px 18px 24px;
+  }
+  .search-results__title {
+    font-size: 18px;
+  }
+  .search-results__item-title {
+    font-size: 14px;
+  }
+  .search-results__item-path {
+    /* 窄屏允许 path 略放宽显示，但保留省略号防止压扁对齐。 */
+    white-space: normal;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}
+
+/*
+ * 硬切换后的响应式断点（施工单 2026-06-27 第 5 / 8.7 章）：
+ *   - < 960px：仍然两栏，但 sidebar 稍窄，document-panel 仍占满；
+ *   - < 720px：进入"窄屏"模式。
+ *       - sidebar 默认收起（hidden），用户点"目录"按钮展开；
+ *       - 选中 root / folder / note 后自动收起；
+ *       - document-toolbar 允许换行，但状态与按钮不强制分栏；
+ *       - document-head title 保持可读（不强行截断）。
+ *   - saveOverlay / confirmDialog / nameDialog 仍是居中弹层，缩放由 min(...) 控制。
+ */
+@media (max-width: 960px) {
+  .workspace {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .app-header {
+    flex-wrap: nowrap;
+    gap: 8px;
+    min-height: 48px;
+    padding: 6px 10px;
+  }
+
+  .app-header__brand {
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .app-header__sidebar-toggle {
+    display: inline-flex;
+    padding: 0 8px;
+  }
+
+  .app-header__brand h1 {
+    font-size: 14px;
+  }
+
+  .app-header__tools {
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .app-header__controls {
+    gap: 6px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .app-header__control {
+    width: 32px;
+    height: 32px;
+    justify-content: center;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text-soft);
+    box-shadow: var(--shadow-soft);
+    overflow: hidden;
+  }
+
+  .app-header__control:hover {
+    background: var(--color-bg-hover);
+    color: var(--color-text);
+  }
+
+  .app-header__control::after {
+    display: none;
+  }
+
+  .app-header__control-icon {
+    position: relative;
+    display: inline-block;
+    color: currentColor;
+    pointer-events: none;
+  }
+
+  .app-header__control select {
+    position: absolute;
+    inset: 0;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border-radius: 8px;
+    opacity: 0;
+  }
+
+  .connect-status {
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  .connect-status__pill,
+  .connect-status__logout {
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .connect-status__pill {
+    gap: 6px;
+  }
+
+  .connect-status__label--full {
+    display: none;
+  }
+
+  .connect-status__label--compact {
+    display: inline;
+  }
+
+  .workspace {
+    --mobile-editor-min-height: 340px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /*
+   * 窄屏下 sidebar 变成可手工开合的内联折叠区。
+   *  - 默认（`is-sidebar-open` 不存在 / `is-sidebar-collapsed`）：整个 sidebar
+   *    收起到屏幕顶部以下 0 高度，不占工作区高度；
+   *  - 展开态：sidebar 渲染在 document-panel 上方，document-panel 占剩余高度；
+   *  - 切换由 App.tsx 的 `isSidebarOpenOnMobile` 控制。
+   */
+  .workspace .sidebar {
+    border-right: none;
+    border-bottom: 1px solid var(--color-border);
+    flex: 0 0 auto;
+    max-height: none;
+  }
+
+  .workspace.is-sidebar-open .sidebar {
+    max-height: max(0px, calc(100% - var(--mobile-editor-min-height)));
+  }
+
+  .workspace.is-sidebar-collapsed .sidebar {
+    display: none;
+  }
+
+  .document-panel {
+    flex: 1 1 auto;
+    min-height: var(--mobile-editor-min-height);
+    padding-bottom: 0;
+  }
+
+  .document-toolbar {
+    margin: 10px 12px 4px;
+    padding: 8px 12px;
+  }
+
+  /*
+   * 窄屏下 toolbar 允许三排（tag / 状态 / 动作），但不允许把状态和按钮
+   * 重新拆回右侧独立栏——动作组必须仍和状态排同源（仍在 row--actions 内）。
+   */
+  .document-toolbar__row--actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .document-toolbar__actions {
+    justify-content: flex-end;
+  }
+
+  .document-head {
+    padding: 4px var(--document-content-inline-end) 6px var(--document-text-inline-start);
+  }
+
+  .document-head__title {
+    font-size: 24px;
+  }
+
+  .document-panel {
+    --document-text-inline-start: 16px;
+    --document-content-inline-end: 16px;
+    --document-side-menu-footprint: 24px;
+  }
+
+  .editor {
+    padding: 4px var(--document-content-inline-end) 48px var(--document-text-inline-start);
+  }
+
+  .editor-format-toolbar {
+    min-height: 40px;
+    margin:
+      -4px calc(-1 * var(--document-content-inline-end)) 0
+      calc(-1 * var(--document-text-inline-start));
+    padding: 0 8px;
+  }
+
+  .editor-format-toolbar__group {
+    gap: 2px;
+    padding: 0 8px;
+  }
+
+  .editor-format-toolbar__button {
+    min-width: 30px;
+    height: 28px;
+    padding: 0 8px;
+  }
+
+  .editor-format-toolbar__icon {
+    width: 15px;
+    height: 15px;
+  }
+
+  .editor-loading__site {
+    padding: 20px;
+  }
+
+  .editor-loading__sign {
+    width: 100%;
+    min-width: 0;
+    padding: 24px 20px;
+    border-width: 6px;
+    border-radius: 14px;
+  }
+
+  .editor-loading__sign::before,
+  .editor-loading__sign::after {
+    top: 14px;
+    width: 12px;
+    height: 12px;
+  }
+
+  .editor-loading__sign::before {
+    left: 14px;
+  }
+
+  .editor-loading__sign::after {
+    right: 14px;
+  }
+
+  .editor-loading__eyebrow {
+    font-size: 11px;
+    letter-spacing: 0.22em;
+  }
+}
+
+/* ============== lock screen ============== */
+
+.lock-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 32px 16px;
+  background: var(--color-bg);
+}
+
+.lock-screen__panel {
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 32px 32px 28px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+}
+
+.lock-screen__header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lock-screen__eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+}
+
+.lock-screen__title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.lock-screen__subtitle {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--color-text-soft);
+}
+
+.lock-screen__capabilities {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  background: var(--color-bg-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.lock-screen__capabilities h2 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.lock-screen__capabilities ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lock-screen__capabilities li {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-text-soft);
+}
+
+.lock-screen__capabilities li code {
+  font-size: 12px;
+}
+
+.lock-screen__form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lock-screen__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lock-screen__field-label {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.lock-screen__input {
+  appearance: none;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  outline: none;
+  font-size: 14px;
+  color: var(--color-text);
+  transition: border-color 0.12s ease;
+}
+
+.lock-screen__input:focus {
+  border-color: var(--color-accent);
+}
+
+.lock-screen__input[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+
+.lock-screen__input:disabled {
+  background: var(--color-bg-soft);
+  color: var(--color-text-soft);
+}
+
+.lock-screen__field-hint {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+.lock-screen__input[aria-invalid="true"] + .lock-screen__field-hint {
+  color: var(--color-error);
+}
+
+.lock-screen__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lock-screen__login {
+  padding: 8px 18px;
+  font-size: 14px;
+}
+
+.lock-screen__error {
+  padding: 10px 12px;
+  background: var(--color-error-soft);
+  border: 1px solid rgba(212, 76, 71, 0.3);
+  border-radius: var(--radius-md);
+  color: var(--color-error);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.lock-screen__resume {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-soft);
+}
+
+.lock-screen__resume-meta {
+  display: grid;
+  gap: 4px;
+  color: var(--color-text-soft);
+  font-size: 12px;
+}
+
+/*
+ * 锁屏态"恢复中 / 恢复失败 / appView 启动中 / appView 失败"通用状态块。
+ *
+ * 设计缘由（施工单 2026-06-28 001 第 4.3 / 8.5 章 +
+ *          施工单 2026-06-29 001 open-app-appview-connect-launch 硬切换
+ *          第 6.五 章）：
+ *   - 锁屏层不再用多个独立组件承载"正在恢复 / 恢复失败 / 正在启动 / 启动失败"
+ *     四态，而是统一用 `.lock-screen__status` 区块，按 modifier 切色调；
+ *   - `--resuming` / 启动中用浅色边框 + 中性色；
+ *   - `--failed` 用 `--color-error-soft` 同款 alert 色调，明确告诉用户
+ *     "这里出了点问题"。
+ */
+.lock-screen__status {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-soft);
+}
+
+.lock-screen__status h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.lock-screen__status p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--color-text-soft);
+}
+
+.lock-screen__status--resuming {
+  border-color: var(--color-border);
+  background: var(--color-bg-soft);
+}
+
+.lock-screen__status--failed {
+  border-color: rgba(212, 76, 71, 0.35);
+  background: var(--color-error-soft);
+}
+
+.lock-screen__status--failed h3 {
+  color: var(--color-error);
+}
+
+.lock-screen__status-detail {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--color-text-muted);
+}
+
+.lock-screen__footer {
+  border-top: 1px solid var(--color-border);
+  padding-top: 14px;
+}
+
+.lock-screen__footer p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 600px) {
+  .lock-screen {
+    padding: 16px;
+  }
+  .lock-screen__panel {
+    padding: 22px;
+  }
+  .lock-screen__capabilities li {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
